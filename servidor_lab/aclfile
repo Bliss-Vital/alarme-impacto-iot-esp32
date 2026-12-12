@@ -1,0 +1,16 @@
+# ACL do servidor do lab - equipe eq01. Publicacao fora da ACL e descartada em silencio
+# (so o log do broker mostra "Denied PUBLISH").
+user esp32
+topic write sensor/eq01/accel/xyz
+topic write sensor/eq01/alarme
+topic write sensor/eq01/status
+topic write sensor/eq01/threshold/ack
+topic read  config/eq01/#
+
+user painel
+topic read      sensor/eq01/#
+topic readwrite config/eq01/#
+
+user pagina
+topic read      sensor/eq01/#
+topic readwrite config/eq01/#

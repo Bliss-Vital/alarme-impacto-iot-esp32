@@ -1,0 +1,24 @@
+{
+  "perfil": "turma",
+  "descricao": "Broker da disciplina (preencher quando o professor passar as credenciais)",
+  "host": "203.0.113.10",
+  "host_esp32": "203.0.113.10",
+  "porta": 8883,
+  "tls": true,
+  "ca": "D:\\iot\\segredos\\perfis\\turma\\ca.crt",
+  "equipe": "eq01",
+  "topicos": {
+    "dados": "sensor/eq01/accel/xyz",
+    "alarme": "sensor/eq01/alarme",
+    "status": "sensor/eq01/status",
+    "ack": "sensor/eq01/threshold/ack",
+    "threshold": "config/eq01/threshold",
+    "teste": "sensor/eq01/teste"
+  },
+  "usuarios": {
+    "esp32":     { "usuario": "USUARIO_DA_EQUIPE", "senha": "SENHA_DO_CARTAO" },
+    "painel":    { "usuario": "USUARIO_DA_EQUIPE", "senha": "SENHA_DO_CARTAO" },
+    "simulador": { "usuario": "USUARIO_DA_EQUIPE", "senha": "SENHA_DO_CARTAO" },
+    "teste":     { "usuario": "USUARIO_DA_EQUIPE", "senha": "SENHA_DO_CARTAO" }
+  }
+}

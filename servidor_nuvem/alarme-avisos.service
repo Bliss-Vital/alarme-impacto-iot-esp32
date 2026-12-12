@@ -1,0 +1,21 @@
+# /etc/systemd/system/alarme-avisos.service - avisos de impacto pelo ntfy
+# A configuracao com a senha MQTT e o topico ntfy fica em
+# /etc/alarme-avisos/config (root, 600) e chega ao programa como credencial.
+[Unit]
+Description=Avisos de impacto no celular (MQTT -> ntfy)
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/alarme-avisos/avisos_ntfy.py
+LoadCredential=config:/etc/alarme-avisos/config
+DynamicUser=yes
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

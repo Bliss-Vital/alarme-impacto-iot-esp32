@@ -1,0 +1,907 @@
+<!doctype html>
+<!-- =====================================================================
+  alarme.html - painel do alarme de impacto no SERVIDOR DO LABORATORIO.
+  O proprio Mosquitto 2.0.22 entrega esta pagina
+  pela porta 9001 (http_dir C:\mqtt-web), junto com o mqtt.min.js.
+  Fonte versionada: servidor_lab\web\alarme.html -> copiar para C:\mqtt-web
+  - conecta em ws://<host de onde a pagina veio>:9001 como "pagina"
+    (no lab). Aberta por https (broker na nuvem, alarmeq01.duckdns.org):
+    conecta em wss://<mesmo host>/mqtt (443, nginx -> Mosquitto), de qualquer rede.
+  - a SENHA e digitada no campo; nunca fica neste arquivo
+  - assina sensor/eq01/{alarme,status,accel/xyz,threshold/ack}
+  - publica o limiar em config/eq01/threshold (retido)
+  - botao "Som e avisos": publica config/eq01/buzzer (nao retido) e o
+    buzzer da placa da 3 bipes
+  - visual "dashboard" neutro (cinza claro, menu lateral, numeros em fonte
+    monoespacada, grafico em grade de quadradinhos); nada vem da internet
+====================================================================== -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alarme de Impacto</title>
+<style>
+  :root {
+    --fundo: #e4e3df; --app: #f6f6f4; --lateral: #efeeeb; --cartao: #ffffff; --casca: #f1f0ed;
+    --texto: #1d1d1f; --suave: #8c8c88; --fraco: #b3b2ae; --borda: #e3e2de; --campo: #f1f0ed;
+    --verde: #16a34a; --vermelho: #e5484d; --vermelho-claro: #fde8e8;
+    --cel-vazia: #eeeeec; --cel-pico: #cfcfcb; --cel-media: #1d1d1f; --cel-alta: #e5484d;
+    --sombra: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px rgba(0,0,0,.04);
+    --mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fundo: #0e0e10; --app: #161618; --lateral: #121214; --cartao: #1e1e21; --casca: #19191c;
+      --texto: #f1f1ef; --suave: #8d8d93; --fraco: #5c5c62; --borda: #2a2a2e; --campo: #232327;
+      --vermelho-claro: #3b1618;
+      --cel-vazia: #232327; --cel-pico: #4a4a50; --cel-media: #f1f1ef; --cel-alta: #ff6369;
+      --sombra: 0 0 0 1px rgba(255,255,255,.05);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto);
+         font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
+          stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: none; background: none; }
+  button:disabled { opacity: .45; cursor: default; }
+  .mono { font-family: var(--mono); }
+  .rotulo { font-family: var(--mono); text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; color: var(--suave); }
+
+  /* ---------- moldura ---------- */
+  .palco { min-height: 100vh; padding: 40px 32px; }
+  .app { max-width: 1320px; margin: 0 auto; display: grid; grid-template-columns: 260px minmax(0, 1fr);
+         background: var(--app); border-radius: 16px; overflow: hidden; box-shadow: 0 30px 60px -30px rgba(0,0,0,.25);
+         border: 1px solid var(--borda); min-height: calc(100vh - 80px); }
+
+  /* ---------- menu lateral ---------- */
+  .lateral { background: var(--lateral); border-right: 1px solid var(--borda); padding: 16px; display: flex;
+             flex-direction: column; gap: 6px; }
+  .equipe { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px;
+            background: var(--campo); box-shadow: var(--sombra); margin-bottom: 18px; }
+  .marca { width: 36px; height: 36px; border-radius: 10px; background: var(--cartao); display: grid; place-items: center;
+           box-shadow: var(--sombra); }
+  .marca svg.i { width: 20px; height: 20px; }
+  .equipe small { display: block; color: var(--suave); font-size: .78rem; line-height: 1.2; }
+  .equipe b { font-weight: 500; }
+  .grupo { color: var(--texto); font-size: .85rem; margin: 6px 0 4px; }
+  .lateral nav { display: grid; gap: 2px; }
+  .lateral nav a, .lateral nav button { display: flex; align-items: center; gap: 12px; padding: 7px 12px; border-radius: 10px;
+            color: var(--suave); text-decoration: none; text-align: left; width: 100%; }
+  .lateral nav a:hover, .lateral nav button:hover { color: var(--texto); background: rgba(127,127,127,.08); }
+  .lateral nav a.ativo { background: var(--cartao); color: var(--texto); box-shadow: var(--sombra); }
+  .lateral hr { border: 0; border-top: 1px solid var(--borda); margin: 14px 0; width: 100%; }
+  .info { display: grid; gap: 7px; font-size: .8rem; padding: 4px 12px; }
+  .info div { display: flex; justify-content: space-between; gap: 8px; }
+  .info span { color: var(--suave); }
+  .info b { font-weight: 500; font-family: var(--mono); font-size: .76rem; text-align: right; word-break: break-all; }
+
+  /* ---------- conteudo ---------- */
+  .conteudo { min-width: 0; display: flex; flex-direction: column; }
+  .barra-topo { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--borda);
+                flex-wrap: wrap; }
+  .trilha { margin-right: auto; color: var(--suave); display: flex; align-items: center; gap: 6px; }
+  .trilha b { color: var(--texto); font-weight: 500; }
+  .trilha svg.i { width: 14px; height: 14px; }
+  .login { display: flex; align-items: center; gap: 6px; background: var(--campo); border-radius: 10px;
+           padding: 4px 4px 4px 12px; border: 1px solid var(--borda); flex: 0 1 430px; min-width: 0; color: var(--suave); }
+  .login input { border: 0; background: transparent; outline: none; min-width: 0; flex: 1 1 80px; padding: 6px 4px; color: var(--texto); }
+  .login input::placeholder { color: var(--fraco); }
+  .login .lembrar { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--fraco); white-space: nowrap; cursor: pointer; }
+  .login .lembrar input { flex: 0 0 auto; min-width: 0; padding: 0; accent-color: var(--texto); }
+  .login .sep { width: 1px; align-self: stretch; background: var(--borda); margin: 4px 0; }
+  .login button { background: var(--texto); color: var(--app); border-radius: 8px; padding: 6px 14px; font-weight: 500; }
+  .principal { padding: 26px 24px 32px; display: grid; gap: 18px; }
+  .boas-vindas { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .boas-vindas h1 { margin: 0; font-size: 1.85rem; font-weight: 500; letter-spacing: -.01em; }
+  .conexao { color: var(--suave); font-size: .85rem; margin: 0; display: flex; align-items: center; gap: 8px; }
+
+  /* cartao com "casca": parte branca em cima e rodape cinza */
+  .casca { background: var(--casca); border-radius: 14px; padding: 4px; border: 1px solid var(--borda); min-width: 0; }
+  .casca > .miolo { background: var(--cartao); border-radius: 11px; box-shadow: var(--sombra); padding: 16px 18px; }
+  .casca > .rodape { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px 7px;
+                     font-size: .82rem; color: var(--suave); }
+  .rodape b { color: var(--texto); font-weight: 500; }
+  .casca > .rodape > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .casca > .rodape > .icone-rod { overflow: visible; flex: none; }
+  .rodape .bom { color: var(--verde); font-weight: 500; }
+  .rodape .mau { color: var(--vermelho); font-weight: 500; }
+
+  /* ---------- tres indicadores ---------- */
+  .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .kpi .miolo { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; min-height: 104px; }
+  .kpi .valor { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; white-space: nowrap; }
+  .kpi .valor b { font-family: var(--mono); font-size: 1.85rem; font-weight: 600; letter-spacing: -.02em; }
+  .kpi .valor span { color: var(--suave); font-size: .85rem; }
+  .faisca { display: flex; align-items: flex-end; gap: 5px; height: 50px; flex: none; }
+  .faisca i { width: 2px; background: var(--cel-pico); border-radius: 2px; min-height: 4px; }
+  .faisca i.ult { background: var(--texto); width: 3px; }
+  .faisca i.alta { background: var(--vermelho); }
+  .icone-rod { width: 18px; height: 18px; border-radius: 50%; background: var(--borda); display: grid; place-items: center; color: var(--suave); }
+  .icone-rod svg.i { width: 11px; height: 11px; stroke-width: 2.4; }
+
+  /* ---------- grafico em grade ---------- */
+  .tendencia > .cab { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 12px; }
+  .tendencia > .cab .rotulo { font-size: .88rem; display: flex; align-items: center; gap: 8px; }
+  .bolinha { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--fraco); display: grid; place-items: center;
+             font-size: .65rem; color: var(--suave); font-family: var(--mono); }
+  .mais { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--borda); background: var(--cartao);
+          display: grid; place-items: center; color: var(--suave); }
+  .tendencia .miolo { padding: 18px 20px 14px; }
+  .linha-graf { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 14px; }
+  .linha-graf .total { display: flex; align-items: baseline; gap: 10px; margin-right: auto; color: var(--suave); font-size: .88rem; }
+  .linha-graf .total b { font-family: var(--mono); font-size: 1.6rem; font-weight: 600; color: var(--texto); }
+  .legenda { display: flex; gap: 22px; }
+  .legenda span { display: flex; align-items: center; gap: 8px; }
+  .legenda i { width: 7px; height: 7px; border-radius: 50%; }
+  .seg { display: flex; flex: none; background: var(--campo); border-radius: 999px; padding: 3px; border: 1px solid var(--borda); }
+  .seg button { padding: 5px 15px; border-radius: 999px; color: var(--suave); font-size: .86rem; }
+  .seg button.ativo { background: var(--cartao); color: var(--texto); box-shadow: var(--sombra); }
+  .plot { position: relative; }
+  #grafico { width: 100%; height: 300px; display: block; cursor: crosshair; }
+  .eixo-x { display: flex; justify-content: space-between; padding: 10px 0 2px 44px; font-family: var(--mono);
+            font-size: .78rem; color: var(--suave); }
+  .eixo-x span.agora { color: var(--texto); font-weight: 600; }
+  .eixo-x i { font-style: normal; color: var(--fraco); }
+  .dica { position: absolute; pointer-events: none; background: var(--cartao); border-radius: 10px; padding: 4px;
+          box-shadow: 0 8px 24px -8px rgba(0,0,0,.25), 0 0 0 1px var(--borda); min-width: 160px; display: none; }
+  .dica .tempo { background: var(--campo); border-radius: 7px; padding: 5px 9px; color: var(--suave); font-size: .92rem; }
+  .dica div:not(.tempo) { display: flex; align-items: center; gap: 8px; padding: 6px 9px 2px; color: var(--suave); font-size: .85rem; }
+  .dica div b { color: var(--texto); font-weight: 500; font-size: 1rem; margin-left: auto; font-family: var(--mono); }
+  .dica i { width: 5px; height: 5px; border-radius: 50%; }
+
+  /* ---------- estado, limiar, avisos ---------- */
+  .trio { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .trio .miolo { min-height: 150px; display: flex; flex-direction: column; gap: 10px; }
+  #estado .miolo { transition: background .25s, color .25s; }
+  #estado .grande { font-family: var(--mono); font-size: 2.3rem; font-weight: 700; letter-spacing: .02em; line-height: 1.05; margin-top: auto; }
+  #estado .det { color: var(--suave); font-size: .86rem; }
+  #estado.normal .grande { color: var(--verde); }
+  #estado.alarme .miolo { background: var(--vermelho); color: #fff; animation: pisca 1s infinite; }
+  #estado.alarme .miolo .rotulo, #estado.alarme .det { color: rgba(255,255,255,.85); }
+  #estado.alarme .grande { color: #fff; }
+  @keyframes pisca { 50% { filter: brightness(1.15); } }
+  .topo-cartao { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .num { font-family: var(--mono); font-size: 1.5rem; font-weight: 600; }
+  input[type=range] { width: 100%; accent-color: var(--texto); margin: auto 0 0; }
+  .trilho { height: 6px; border-radius: 6px; background: var(--cel-vazia); overflow: hidden; margin-top: auto; }
+  .trilho i { display: block; height: 100%; width: 0; background: var(--texto); border-radius: 6px; transition: width .2s; }
+  .trilho i.alto { background: var(--vermelho); }
+  .pilula { border-radius: 999px; padding: 4px 12px; font-size: .78rem; font-weight: 500; white-space: nowrap;
+            background: var(--campo); color: var(--texto); border: 1px solid var(--borda); }
+  .pilula.escura { background: var(--texto); color: var(--app); border-color: var(--texto); }
+  .pilula.alerta { background: var(--vermelho-claro); color: var(--vermelho); border-color: transparent; }
+
+  /* ---------- historico ---------- */
+  .historico .miolo { padding: 6px 18px; }
+  .historico .cab { display: flex; align-items: center; gap: 10px; padding: 10px 12px 12px; }
+  .historico .cab .rotulo { margin-right: auto; font-size: .88rem; }
+  .abas { display: flex; background: var(--campo); border-radius: 999px; padding: 3px; border: 1px solid var(--borda); }
+  .abas button { padding: 4px 13px; border-radius: 999px; color: var(--suave); font-size: .82rem; }
+  .abas button.ativo { background: var(--cartao); color: var(--texto); box-shadow: var(--sombra); }
+  .link { color: var(--suave); font-size: .82rem; text-decoration: underline; text-underline-offset: 3px; }
+  #historico { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
+  #historico li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borda); }
+  #historico li:last-child { border-bottom: 0; }
+  #historico .ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none;
+                    background: var(--campo); color: var(--suave); }
+  #historico .ico svg.i { width: 15px; height: 15px; }
+  #historico li.alarme .ico { background: var(--vermelho-claro); color: var(--vermelho); }
+  #historico li b { font-weight: 500; font-size: .9rem; margin-right: auto; }
+  #historico li.alarme b { color: var(--vermelho); }
+  #historico li small { color: var(--suave); font-family: var(--mono); font-size: .78rem; }
+  #historico.so-alarmes li:not(.alarme) { display: none; }
+  [hidden] { display: none !important; }
+  .pagina-historico #historico { max-height: none; }
+  .pagina-historico .historico .miolo { min-height: 240px; }
+  .voltar { margin-left: auto; }
+  .vazio { color: var(--suave); font-size: .85rem; text-align: center; padding: 18px 0; margin: 0; }
+
+  .ponto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--fraco); flex: none; }
+  .ponto.ok { background: var(--verde); } .ponto.mal { background: var(--vermelho); }
+
+  /* ---------- tela de computador: tudo cabe numa tela, sem rolar ----------
+     painel = indicadores, tendencia (estica) e cartoes;
+     o historico fica na sua propria pagina e rola por dentro */
+  @media (min-width: 1101px) and (min-height: 640px) {
+    body { overflow: hidden; }
+    .palco { padding: 12px; height: 100vh; }
+    .app { max-width: none; height: 100%; min-height: 0; }
+    .lateral { overflow-y: auto; padding: 14px; }
+    .equipe { margin-bottom: 10px; }
+    .lateral hr { margin: 10px 0; }
+    .conteudo { min-height: 0; }
+    .barra-topo { padding: 10px 20px; }
+    .principal { flex: 1 1 auto; min-height: 0; padding: 14px 20px 16px; gap: 12px;
+                 grid-template-rows: auto auto minmax(0, 1fr) auto; }
+    .principal.pagina-historico { grid-template-rows: auto minmax(0, 1fr); }
+    .boas-vindas h1 { font-size: 1.45rem; }
+    .kpi .miolo { min-height: 0; padding: 12px 16px; }
+    .kpi .valor { margin-top: 6px; }
+    .kpi .valor b { font-size: 1.6rem; }
+    .faisca { height: 40px; }
+    .casca > .rodape { padding: 6px 12px 5px; }
+    .tendencia { display: flex; flex-direction: column; min-height: 0; }
+    .tendencia > .cab { padding: 6px 12px 8px; }
+    .tendencia .miolo { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 12px 18px 8px; }
+    .linha-graf { margin-bottom: 8px; }
+    .linha-graf .total b { font-size: 1.35rem; }
+    .plot { flex: 1 1 auto; min-height: 120px; }
+    #grafico { position: absolute; inset: 0; height: 100%; }
+    .eixo-x { padding-top: 6px; }
+    .trio .miolo { min-height: 0; padding: 12px 16px; gap: 6px; }
+    #estado .grande { font-size: 1.9rem; }
+    .historico { display: flex; flex-direction: column; min-height: 0; }
+    .historico .miolo { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+    #historico { max-height: none; overflow: visible; }
+  }
+
+  @media (min-width: 1101px) and (max-width: 1500px) {
+    .app { grid-template-columns: 220px minmax(0, 1fr); }
+    #estado .topico { display: none; }
+    .info b { font-size: .7rem; word-break: normal; white-space: nowrap; }
+    .info span { white-space: nowrap; }
+    .seg button { padding: 4px 11px; }
+  }
+  @media (min-width: 1101px) and (min-height: 640px) and (max-height: 860px) {
+    .boas-vindas h1 { font-size: 1.2rem; }
+    .principal { gap: 10px; padding-top: 10px; }
+    .kpi .miolo { padding: 10px 14px; }
+    .kpi .valor b { font-size: 1.35rem; }
+    .faisca { height: 30px; }
+    .linha-graf .total b { font-size: 1.15rem; }
+    .tendencia .miolo { padding: 8px 14px 6px; }
+    .trio .miolo { padding: 10px 14px; }
+    #estado .grande { font-size: 1.5rem; }
+    .equipe { padding: 8px 10px; }
+    .lateral nav a, .lateral nav button { padding: 6px 10px; }
+  }
+
+  /* ---------- telas menores ---------- */
+  @media (max-width: 1100px) {
+    .trio { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    #estado { grid-column: 1 / -1; }
+  }
+  @media (max-width: 860px) {
+    .palco { padding: 0; }
+    .app { grid-template-columns: minmax(0, 1fr); border-radius: 0; border: 0; min-height: 100vh; }
+    .lateral { border-right: 0; border-bottom: 1px solid var(--borda); padding: 12px 16px; }
+    .lateral .grupo, .lateral hr, .info, .lateral nav.extra { display: none; }
+    .equipe { margin-bottom: 8px; }
+    .lateral nav { grid-auto-flow: column; overflow-x: auto; }
+    .lateral nav a, .lateral nav button { white-space: nowrap; }
+    .barra-topo { padding: 12px 16px; }
+    .login { flex-basis: 100%; }
+    .principal { padding: 20px 16px 28px; }
+    .kpis, .trio { grid-template-columns: minmax(0, 1fr); }
+    #grafico { height: 240px; }
+    .boas-vindas h1 { font-size: 1.5rem; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-sino" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-casa" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></symbol>
+  <symbol id="i-pulso" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-ajuste" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-relogio" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-sair" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-placa" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></symbol>
+  <symbol id="i-raio" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+  <symbol id="i-escudo" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-som" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+  <symbol id="i-servidor" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></symbol>
+  <symbol id="i-chave" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+  <symbol id="i-seta" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-cima" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+</svg>
+
+<div class="palco">
+<div class="app">
+
+  <!-- menu lateral -->
+  <aside class="lateral">
+    <div class="equipe">
+      <span class="marca"><svg class="i"><use href="#i-raio"/></svg></span>
+      <div><small>Equipe <span id="eq">eq01</span></small><b>Alarme de Impacto</b></div>
+    </div>
+    <p class="grupo">Menu principal</p>
+    <nav>
+      <a href="#topo" class="ativo" id="navPainel"><svg class="i"><use href="#i-casa"/></svg>Painel</a>
+      <a href="#ver-historico" id="navHistorico"><svg class="i"><use href="#i-relogio"/></svg>Histórico</a>
+      <button id="atalhoAvisos"><svg class="i"><use href="#i-sino"/></svg>Som e avisos</button>
+    </nav>
+    <hr>
+    <p class="grupo">Placa e servidor</p>
+    <div class="info">
+      <div><span>Placa ESP32</span><b><span class="ponto" id="pontoPlaca"></span> <span id="placa">?</span></b></div>
+      <div><span>Endereço</span><b id="servidor2">—</b></div>
+      <div><span>Broker</span><b>Mosquitto 2.0.22</b></div>
+      <div><span>Placa</span><b id="infoPlaca">porta 1883</b></div>
+      <div><span>Esta página</span><b id="infoPagina">WebSocket 9001</b></div>
+    </div>
+    <hr>
+    <p class="grupo">Sessão</p>
+    <nav class="extra">
+      <button id="desconectar"><svg class="i"><use href="#i-sair"/></svg>Desconectar</button>
+    </nav>
+  </aside>
+
+  <main class="conteudo" id="topo">
+    <div class="barra-topo">
+      <div class="trilha">Painel <svg class="i"><use href="#i-seta"/></svg> <b id="trilhaAtual">Visão geral</b></div>
+      <div class="login">
+        <svg class="i"><use href="#i-chave"/></svg>
+        <input id="usuario" type="text" value="pagina" autocomplete="username" aria-label="Usuário">
+        <span class="sep"></span>
+        <input id="senha" type="password" placeholder="senha…" autocomplete="current-password" aria-label="Senha">
+        <label class="lembrar" title="Guarda a senha só neste aparelho e conecta sozinho ao abrir"><input id="lembrar" type="checkbox" checked>lembrar</label>
+        <button id="conectar">Conectar</button>
+      </div>
+    </div>
+
+    <div class="principal" id="paginaPainel">
+      <div class="boas-vindas">
+        <h1>Olá, equipe eq01</h1>
+        <p class="conexao"><span class="ponto" id="pontoConexao"></span><span id="conexao">Desconectado. Servidor: <span id="servidor"></span></span></p>
+      </div>
+
+      <!-- tres indicadores -->
+      <div class="kpis">
+        <section class="casca kpi">
+          <div class="miolo">
+            <div><div class="rotulo">Magnitude agora</div><div class="valor"><b id="mag">—</b><span>g</span></div></div>
+            <div class="faisca" id="faiscaMag"></div>
+          </div>
+          <div class="rodape"><span class="icone-rod"><svg class="i"><use href="#i-cima"/></svg></span><span><b id="pct">0%</b> do limiar</span></div>
+        </section>
+        <section class="casca kpi">
+          <div class="miolo">
+            <div><div class="rotulo">Pico em 30 s</div><div class="valor"><b id="pico">—</b><span>g</span></div></div>
+            <div class="faisca" id="faiscaPico"></div>
+          </div>
+          <div class="rodape"><span class="icone-rod"><svg class="i"><use href="#i-ajuste"/></svg></span><span>limiar <b id="limiarAtual">—</b></span></div>
+        </section>
+        <section class="casca kpi">
+          <div class="miolo">
+            <div><div class="rotulo">Alarmes</div><div class="valor"><b id="alarmes">—</b><span>impactos</span></div></div>
+            <div class="faisca" id="faiscaAlarmes"></div>
+          </div>
+          <div class="rodape"><span class="icone-rod"><svg class="i"><use href="#i-raio"/></svg></span><span id="ultimoAlarme">nenhum ainda</span></div>
+        </section>
+      </div>
+
+      <!-- tendencia em grade de quadradinhos -->
+      <section class="casca tendencia" id="cartaoTendencia">
+        <div class="cab">
+          <span class="rotulo">Tendência da magnitude <span class="bolinha" title="Cada coluna é um intervalo de tempo; a altura é a aceleração em g.">i</span></span>
+          <div class="seg" id="janelas">
+            <button data-ms="30000" class="ativo">30 s</button>
+            <button data-ms="60000">1 min</button>
+            <button data-ms="300000">5 min</button>
+          </div>
+        </div>
+        <div class="miolo">
+          <div class="linha-graf">
+            <div class="total">Pico na janela : <b id="picoJanela">—</b></div>
+            <div class="legenda rotulo">
+              <span><i style="background:var(--cel-pico)"></i>Pico</span>
+              <span><i style="background:var(--cel-media)"></i>Média</span>
+              <span><i style="background:var(--cel-alta)"></i>&gt; limiar</span>
+            </div>
+          </div>
+          <div class="plot">
+            <canvas id="grafico"></canvas>
+            <div class="dica" id="dica"></div>
+          </div>
+          <div class="eixo-x" id="eixoX"></div>
+        </div>
+      </section>
+
+      <!-- estado, limiar e avisos -->
+      <div class="trio">
+        <section class="casca" id="estado">
+          <div class="miolo">
+            <div class="topo-cartao"><span class="rotulo">Estado do alarme</span><svg class="i" id="estadoIcone"><use href="#i-escudo"/></svg></div>
+            <div class="grande" id="estadoTitulo">—</div>
+            <div class="det" id="estadoDetalhe">conecte para ver o estado</div>
+          </div>
+          <div class="rodape"><span>LED vermelho e buzzer acionam junto</span><span class="mono topico">sensor/eq01/alarme</span></div>
+        </section>
+
+        <section class="casca" id="cartaoLimiar">
+          <div class="miolo">
+            <div class="topo-cartao"><label class="rotulo" for="limiar">Limiar</label><span class="num" id="limiarValor">2,1 g</span></div>
+            <span class="det" style="color:var(--suave);font-size:.84rem">faixa aceita 1,2 a 8 g</span>
+            <input id="limiar" type="range" min="1.2" max="8" step="0.1" value="2.1">
+          </div>
+          <div class="rodape"><span id="ack">Vai retido para a placa, que confirma.</span><button class="pilula escura" id="aplicar" disabled>Aplicar</button></div>
+        </section>
+
+        <section class="casca">
+          <div class="miolo">
+            <div class="topo-cartao"><span class="rotulo">Som e avisos</span><svg class="i"><use href="#i-som"/></svg></div>
+            <span class="num" id="avisosEstado" style="font-size:1.15rem">desligado</span>
+            <div class="trilho"><i id="barraAvisos"></i></div>
+            <div class="trilho" style="display:none"><i id="barraMag"></i></div>
+          </div>
+          <div class="rodape"><span id="pilulaMag">aguardando</span><button class="pilula" id="avisos" title="Som e notificação do navegador">Ativar</button></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- pagina do historico: aberta pelo botao "Historico" do menu.
+         Fica no mesmo arquivo para a conexao MQTT e os eventos continuarem. -->
+    <div class="principal pagina-historico" id="paginaHistorico" hidden>
+      <div class="boas-vindas">
+        <h1>Histórico</h1>
+        <p class="conexao"><span id="resumoHistorico">nenhum evento</span></p>
+        <a class="link voltar" href="#topo">← voltar ao painel</a>
+      </div>
+      <section class="casca historico" id="painelHistorico">
+        <div class="cab">
+          <span class="rotulo">Eventos desta sessão</span>
+          <div class="abas"><button class="ativo" id="abaTodos">Todos</button><button id="abaAlarmes">Alarmes</button></div>
+          <button class="link" id="limpar">Limpar</button>
+        </div>
+        <div class="miolo">
+          <ul id="historico"></ul>
+          <p class="vazio" id="vazio">Nada por enquanto.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+</div>
+</div>
+
+<script src="mqtt.min.js"></script>
+<script>
+"use strict";
+const EQ = "eq01";
+const T = {
+  alarme: `sensor/${EQ}/alarme`, status: `sensor/${EQ}/status`,
+  dados: `sensor/${EQ}/accel/xyz`, ack: `sensor/${EQ}/threshold/ack`,
+  limiar: `config/${EQ}/threshold`, buzzer: `config/${EQ}/buzzer`,
+};
+const $ = (id) => document.getElementById(id);
+const fmt = (v, c = 2) => Number(v).toFixed(c).replace(".", ",");
+const hora = () => new Date().toLocaleTimeString("pt-BR");
+const icone = (nome) => `<svg class="i"><use href="#i-${nome}"/></svg>`;
+
+// A pagina descobre o servidor pelo endereco de onde foi aberta (igual ao
+// controle-led.html do professor). Aberta como arquivo local: localhost.
+// Aberta por https (servidor na nuvem): WebSocket seguro em /mqtt (o nginx repassa ao Mosquitto).
+const HOST = location.hostname || "localhost";
+const NUVEM = location.protocol === "https:";
+const URL_WS = NUVEM ? `wss://${location.host}/mqtt` : `ws://${HOST}:9001`;
+$("servidor").textContent = URL_WS;
+$("servidor2").textContent = URL_WS;
+if (NUVEM) { $("infoPlaca").textContent = "porta 8883 (TLS)"; $("infoPagina").textContent = "WSS 443"; }
+
+let cliente = null, audio = null, avisosLigados = false, ultimoEstado = null;
+let limiarPlaca = null;
+const pontos = [];        // [tempo_ms, mag] dos ultimos 5 min
+const alarmesHora = [];   // instantes dos alarmes (para as barrinhas)
+let janela = 30000;
+
+function registrar(texto, alarme = false) {
+  const li = document.createElement("li");
+  if (alarme) li.className = "alarme";
+  li.innerHTML = `<span class="ico">${icone(alarme ? "raio" : "pulso")}</span><b></b><small></small>`;
+  li.querySelector("b").textContent = texto;
+  li.querySelector("small").textContent = hora();
+  $("historico").prepend(li);
+  while ($("historico").children.length > 200) $("historico").lastChild.remove();
+  atualizarVazio();
+}
+function atualizarVazio() {
+  const soAlarmes = $("historico").classList.contains("so-alarmes");
+  const total = $("historico").children.length, nAl = $("historico").querySelectorAll("li.alarme").length;
+  $("vazio").style.display = (soAlarmes ? nAl : total) ? "none" : "";
+  $("resumoHistorico").textContent = total
+    ? `${total} evento${total > 1 ? "s" : ""} · ${nAl} alarme${nAl === 1 ? "" : "s"}` : "nenhum evento";
+}
+
+// ---------- paginas: painel e historico (mesmo arquivo, troca pelo #) ----------
+function mostrarPagina() {
+  const historico = location.hash === "#ver-historico";
+  $("paginaPainel").hidden = historico;
+  $("paginaHistorico").hidden = !historico;
+  $("navPainel").classList.toggle("ativo", !historico);
+  $("navHistorico").classList.toggle("ativo", historico);
+  $("trilhaAtual").textContent = historico ? "Histórico" : "Visão geral";
+  if (!historico && location.hash.length > 1) {
+    const alvo = document.getElementById(location.hash.slice(1));
+    if (alvo) alvo.scrollIntoView({ block: "center" });
+  }
+}
+window.addEventListener("hashchange", mostrarPagina);
+mostrarPagina();
+$("abaTodos").onclick = () => {
+  $("historico").classList.remove("so-alarmes");
+  $("abaTodos").classList.add("ativo"); $("abaAlarmes").classList.remove("ativo"); atualizarVazio();
+};
+$("abaAlarmes").onclick = () => {
+  $("historico").classList.add("so-alarmes");
+  $("abaAlarmes").classList.add("ativo"); $("abaTodos").classList.remove("ativo"); atualizarVazio();
+};
+$("limpar").onclick = () => { $("historico").innerHTML = ""; atualizarVazio(); };
+
+function bip() {
+  // celular Android: vibra junto com os bipes (iPhone ignora; precisa ter tocado em "Ativar")
+  if (avisosLigados && navigator.vibrate) {
+    try { navigator.vibrate([180, 120, 180, 120, 180]); } catch (e) {}
+  }
+  if (!audio) return;
+  const t0 = audio.currentTime;
+  for (let i = 0; i < 3; i++) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 2700; o.connect(g); g.connect(audio.destination);
+    g.gain.setValueAtTime(0.25, t0 + i * 0.3); g.gain.setValueAtTime(0, t0 + i * 0.3 + 0.18);
+    o.start(t0 + i * 0.3); o.stop(t0 + i * 0.3 + 0.2);
+  }
+}
+
+function notificar(titulo, corpo) {
+  if (!avisosLigados || !("Notification" in window) || Notification.permission !== "granted") return;
+  try { new Notification(titulo, { body: corpo, tag: "alarme-" + EQ }); } catch (e) { /* celular sem suporte */ }
+}
+
+$("avisos").onclick = async () => {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); await audio.resume(); } catch (e) {}
+  avisosLigados = true;
+  let msg = "Som ligado.", completo = false;
+  if ("Notification" in window && window.isSecureContext) {
+    const p = await Notification.requestPermission();
+    completo = p === "granted";
+    msg += completo ? " Notificações ligadas." : " Notificações recusadas pelo navegador.";
+  } else {
+    msg += " Notificações só funcionam por https (ou http://localhost); aqui ficam som e vibração.";
+  }
+  const vibra = "vibrate" in navigator;
+  if (vibra) msg += " Vibração ligada.";
+  $("avisos").textContent = "Ligado";
+  $("avisos").className = "pilula escura";
+  $("avisosEstado").textContent = completo ? "som + notificação" : vibra ? "som + vibração" : "só som";
+  $("barraAvisos").style.width = completo ? "100%" : "50%";
+  // o buzzer da placa tambem apita (3 bipes), se a pagina estiver conectada
+  if (cliente && cliente.connected) {
+    cliente.publish(T.buzzer, "bip", { qos: 1, retain: false });
+    msg += " Bipe enviado para o buzzer da placa.";
+  } else {
+    msg += " (Conecte para o buzzer da placa apitar junto.)";
+  }
+  registrar(msg);
+  bip();
+};
+$("atalhoAvisos").onclick = () => $("avisos").onclick();
+
+function mostrarEstado(d) {
+  const alarme = d.estado === "ALARME";
+  $("estado").className = "casca " + (alarme ? "alarme" : "normal");
+  $("estadoTitulo").textContent = alarme ? "IMPACTO!" : "NORMAL";
+  $("estadoDetalhe").textContent = `|a| = ${fmt(d.mag)} g · limiar ${fmt(d.limiar)} g`;
+  $("estadoIcone").innerHTML = `<use href="#i-${alarme ? "raio" : "escudo"}"/>`;
+  $("alarmes").textContent = d.n ?? "—";
+  limiarPlaca = Number(d.limiar);
+  $("limiarAtual").textContent = fmt(d.limiar, 1) + " g";
+  if (alarme && ultimoEstado !== "ALARME") {
+    alarmesHora.push(Date.now());
+    $("ultimoAlarme").innerHTML = `último <b>${hora()}</b> · ${fmt(d.mag)} g`;
+    registrar(`IMPACTO detectado: ${fmt(d.mag)} g (limiar ${fmt(d.limiar)} g)`, true);
+    bip();
+    notificar("⚠️ Impacto detectado", `${fmt(d.mag)} g (limiar ${fmt(d.limiar)} g)`);
+  } else if (!alarme && ultimoEstado === "ALARME") {
+    registrar("Fim do alarme");
+  }
+  ultimoEstado = d.estado;
+}
+
+function mostrarPlaca(online) {
+  $("placa").textContent = online ? "online" : "offline";
+  $("pontoPlaca").className = "ponto " + (online ? "ok" : "mal");
+}
+
+function limiarVigente() { return limiarPlaca || Number($("limiar").value); }
+
+function mostrarIntensidade(mag) {
+  const lim = limiarVigente();
+  const pct = Math.round((mag / lim) * 100);
+  $("pct").textContent = pct + "%";
+  $("barraMag").style.width = Math.min(100, pct) + "%";
+  $("barraMag").className = pct >= 100 ? "alto" : "";
+  $("pilulaMag").textContent = pct >= 100 ? "acima do limiar" : `faltam ${fmt(Math.max(0, lim - mag), 1)} g para disparar`;
+}
+
+// ---------- barrinhas dos indicadores ----------
+function faisca(id, valores, lim) {
+  const max = Math.max(...valores, 0.001);
+  $(id).innerHTML = valores.map((v, i) => {
+    const cls = [i === valores.length - 1 ? "ult" : "", lim && v >= lim ? "alta" : ""].join(" ").trim();
+    return `<i class="${cls}" style="height:${Math.max(8, (v / max) * 100)}%"></i>`;
+  }).join("");
+}
+function picosPor(intervaloMs, n) {
+  const agora = Date.now(), r = new Array(n).fill(0);
+  for (const [t, g] of pontos) {
+    const k = n - 1 - Math.floor((agora - t) / intervaloMs);
+    if (k >= 0 && k < n) r[k] = Math.max(r[k], g);
+  }
+  return r;
+}
+setInterval(() => {
+  const lim = limiarVigente();
+  faisca("faiscaMag", picosPor(1000, 9), lim);
+  faisca("faiscaPico", picosPor(3000, 10), lim);
+  const agora = Date.now(), por = new Array(9).fill(0);
+  for (const t of alarmesHora) { const k = 8 - Math.floor((agora - t) / 60000); if (k >= 0) por[k]++; }
+  faisca("faiscaAlarmes", por.map(v => v + 0.15));
+}, 500);
+
+// ---------- grafico em grade de quadradinhos ----------
+let cores = {};
+function lerCores() {
+  const s = getComputedStyle(document.documentElement);
+  for (const k of ["cel-vazia", "cel-pico", "cel-media", "cel-alta", "suave", "texto", "cartao", "fraco"])
+    cores[k] = s.getPropertyValue("--" + k).trim();
+}
+lerCores();
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", lerCores);
+
+let colunaSob = null, ultimaGrade = null;
+const MARGEM = 44, PASSO_ALVO = 15, VAO = 3;
+
+function eixoX() {
+  const n = 6, partes = [];
+  for (let i = n; i >= 0; i--) {
+    const s = (janela / 1000) * i / n;
+    const txt = i === 0 ? "agora" : (s >= 60 ? `−${fmt(s / 60, s % 60 ? 1 : 0)} min` : `−${Math.round(s)} s`);
+    partes.push(`<span class="${i === 0 ? "agora" : ""}">${txt}</span>`);
+    if (i) partes.push("<i>•</i>");
+  }
+  $("eixoX").innerHTML = partes.join("");
+}
+eixoX();
+$("janelas").onclick = (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  janela = Number(b.dataset.ms);
+  for (const x of $("janelas").children) x.classList.toggle("ativo", x === b);
+  eixoX();
+};
+
+function arred(ctx, x, y, s, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + s, y, x + s, y + s, r); ctx.arcTo(x + s, y + s, x, y + s, r);
+  ctx.arcTo(x, y + s, x, y, r); ctx.arcTo(x, y, x + s, y, r); ctx.fill();
+}
+
+function desenhar() {
+  const cv = $("grafico"), ctx = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const agora = Date.now();
+  while (pontos.length && agora - pontos[0][0] > 300000) pontos.shift();
+
+  const areaW = w - MARGEM, areaH = h - 8;
+  const cols = Math.max(10, Math.floor((areaW + VAO) / PASSO_ALVO));
+  const linhas = Math.max(6, Math.floor((areaH + VAO) / PASSO_ALVO));
+  const passoX = (areaW + VAO) / cols, passoY = (areaH + VAO) / linhas;
+  const lado = Math.min(passoX, passoY) - VAO;
+
+  // agrupa as amostras em colunas: pico e media de cada intervalo
+  const dur = janela / cols, inicio = agora - janela;
+  const pico = new Array(cols).fill(0), soma = new Array(cols).fill(0), n = new Array(cols).fill(0);
+  let picoJanela = 0;
+  for (const [t, g] of pontos) {
+    if (t < inicio) continue;
+    const c = Math.min(cols - 1, Math.floor((t - inicio) / dur));
+    pico[c] = Math.max(pico[c], g); soma[c] += g; n[c]++;
+    picoJanela = Math.max(picoJanela, g);
+  }
+  const media = soma.map((s, i) => n[i] ? s / n[i] : 0);
+  const limiar = limiarVigente();
+  const maxG = Math.ceil(Math.max(4, picoJanela * 1.15, limiar + 0.5));
+  const gLinha = maxG / linhas;
+  const yDe = (g) => 4 + areaH - (g / maxG) * areaH;
+
+  // eixo y (valores em g com um pontinho, como na referencia)
+  ctx.font = `12px ${getComputedStyle(document.body).getPropertyValue("--mono") || "monospace"}`;
+  ctx.textBaseline = "middle"; ctx.textAlign = "right";
+  const passoG = maxG <= 6 ? 1 : maxG <= 12 ? 2 : 4;
+  for (let g = 0; g <= maxG; g += passoG) {
+    ctx.fillStyle = cores.suave; ctx.fillText(`${g}g`, MARGEM - 14, yDe(g));
+    ctx.fillStyle = cores.fraco; ctx.beginPath(); ctx.arc(MARGEM - 7, yDe(g), 1.5, 0, 7); ctx.fill();
+  }
+
+  // quadradinhos
+  for (let c = 0; c < cols; c++) {
+    const x = MARGEM + c * passoX;
+    for (let r = 0; r < linhas; r++) {
+      const nivel = (r + 0.5) * gLinha;          // centro da celula, em g
+      let cor = cores["cel-vazia"];
+      if (n[c] && nivel <= media[c]) cor = cores["cel-media"];
+      else if (n[c] && nivel <= pico[c]) cor = nivel >= limiar ? cores["cel-alta"] : cores["cel-pico"];
+      ctx.fillStyle = cor;
+      ctx.globalAlpha = colunaSob !== null && colunaSob !== c && n[c] ? 0.55 : 1;
+      arred(ctx, x, 4 + areaH - (r + 1) * passoY + VAO, lado, 2);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // limiar tracejado
+  ctx.strokeStyle = cores["cel-alta"]; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(MARGEM, yDe(limiar)); ctx.lineTo(w, yDe(limiar)); ctx.stroke(); ctx.setLineDash([]);
+  const rotLim = `limiar ${fmt(limiar, 1)} g`, largLim = ctx.measureText(rotLim).width + 12;
+  ctx.fillStyle = cores.cartao; ctx.fillRect(w - largLim, yDe(limiar) - 20, largLim, 16);
+  ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.fillStyle = cores["cel-alta"];
+  ctx.fillText(rotLim, w - 6, yDe(limiar) - 6);
+
+  // coluna sob o mouse: linha pontilhada + ponto no pico
+  if (colunaSob !== null) {
+    const xc = MARGEM + colunaSob * passoX + lado / 2;
+    ctx.strokeStyle = cores.texto; ctx.setLineDash([2, 3]);
+    ctx.beginPath(); ctx.moveTo(xc, 0); ctx.lineTo(xc, h); ctx.stroke(); ctx.setLineDash([]);
+    if (n[colunaSob]) {
+      ctx.beginPath(); ctx.arc(xc, yDe(pico[colunaSob]), 5, 0, 7);
+      ctx.fillStyle = cores.texto; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = cores.cartao; ctx.stroke();
+    }
+  }
+
+  ultimaGrade = { cols, passoX, dur, pico, media, n, maxG, yDe };
+  const txt = pontos.length ? fmt(picoJanela) + " g" : "—";
+  if ($("picoJanela").textContent !== txt) $("picoJanela").textContent = txt;
+  const p30 = pontos.filter(p => agora - p[0] <= 30000).reduce((m, p) => Math.max(m, p[1]), 0);
+  const t30 = pontos.length ? fmt(p30) : "—";
+  if ($("pico").textContent !== t30) $("pico").textContent = t30;
+  atualizarDica();
+  requestAnimationFrame(desenhar);
+}
+
+function atualizarDica() {
+  const d = $("dica"), g = ultimaGrade;
+  if (colunaSob === null || !g) { d.style.display = "none"; return; }
+  const c = colunaSob, atras = (g.cols - 1 - c) * g.dur / 1000;
+  const quando = atras < 1 ? "agora" : atras >= 60 ? `há ${fmt(atras / 60, 1)} min` : `há ${Math.round(atras)} s`;
+  d.innerHTML = `<div class="tempo">${quando}</div>` +
+    `<div><i style="background:var(--cel-pico)"></i>Pico <b>${g.n[c] ? fmt(g.pico[c]) + " g" : "—"}</b></div>` +
+    `<div><i style="background:var(--cel-media)"></i>Média <b>${g.n[c] ? fmt(g.media[c]) + " g" : "—"}</b></div>`;
+  d.style.display = "block";
+  const cv = $("grafico"), xc = MARGEM + c * g.passoX;
+  const larg = d.offsetWidth, cabeDireita = xc + 16 + larg < cv.clientWidth;
+  d.style.left = (cabeDireita ? xc + 16 : xc - larg - 8) + "px";
+  d.style.top = Math.max(0, Math.min(cv.clientHeight - d.offsetHeight, g.yDe(g.n[c] ? g.pico[c] : 0) - 30)) + "px";
+}
+$("grafico").addEventListener("mousemove", (e) => {
+  const g = ultimaGrade; if (!g) return;
+  const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left - MARGEM;
+  colunaSob = x < 0 ? null : Math.min(g.cols - 1, Math.floor(x / g.passoX));
+});
+$("grafico").addEventListener("mouseleave", () => { colunaSob = null; });
+requestAnimationFrame(desenhar);
+
+// ---------- limiar ----------
+$("limiar").oninput = () => { $("limiarValor").textContent = fmt($("limiar").value, 1) + " g"; };
+$("aplicar").onclick = () => {
+  if (!cliente || !cliente.connected) return;
+  const v = Number($("limiar").value).toFixed(1);
+  cliente.publish(T.limiar, v, { qos: 1, retain: true });
+  $("ack").textContent = `Enviado ${v.replace(".", ",")} g; aguardando a placa…`;
+  registrar(`Limiar enviado: ${v.replace(".", ",")} g`);
+};
+
+// ---------- conexao MQTT ----------
+function mostrarConexao(ok) { $("pontoConexao").className = "ponto " + (ok ? "ok" : "mal"); }
+
+// "lembrar": usuario e senha ficam so neste navegador (localStorage), nunca na
+// URL nem no servidor; a pagina conecta sozinha ao abrir (ex.: tocando na
+// notificacao do ntfy). "Desconectar" esquece o login deste aparelho.
+const CHAVE_LOGIN = "alarme-login:" + location.host;
+function loginSalvo() { try { return JSON.parse(localStorage.getItem(CHAVE_LOGIN)); } catch (e) { return null; } }
+function esquecerLogin() { try { localStorage.removeItem(CHAVE_LOGIN); } catch (e) {} }
+
+$("desconectar").onclick = () => {
+  esquecerLogin();
+  if (!cliente) { $("conexao").textContent = "Login esquecido neste aparelho."; return; }
+  cliente.end(true); cliente = null;
+  $("aplicar").disabled = true; mostrarConexao(false);
+  $("conexao").textContent = "Desconectado. Servidor: " + URL_WS;
+  registrar("Página desconectada");
+};
+
+$("conectar").onclick = () => {
+  if (cliente) { cliente.end(true); cliente = null; }
+  if (typeof mqtt === "undefined") { $("conexao").textContent = "Falta o mqtt.min.js ao lado desta página."; return; }
+  const salvo = loginSalvo();
+  const senha = $("senha").value || (salvo && salvo.s) || "";
+  if (!senha) { $("conexao").textContent = "Digite a senha do usuário."; return; }
+  if (!$("senha").value && salvo) $("usuario").value = salvo.u;
+  const lembrar = $("lembrar").checked;
+  $("conexao").textContent = `Conectando a ${URL_WS}…`;
+  cliente = mqtt.connect(URL_WS, {
+    username: $("usuario").value.trim(), password: senha,
+    clientId: "pagina-" + Math.random().toString(16).slice(2, 8),
+    reconnectPeriod: 3000, connectTimeout: 8000, clean: true,
+  });
+  $("senha").value = "";   // a senha nao fica na tela
+  cliente.on("connect", () => {
+    $("conexao").textContent = `Conectado a ${URL_WS} como "${$("usuario").value.trim()}".`;
+    $("aplicar").disabled = false; mostrarConexao(true);
+    if (lembrar) { try { localStorage.setItem(CHAVE_LOGIN, JSON.stringify({ u: $("usuario").value.trim(), s: senha })); } catch (e) {} }
+    else esquecerLogin();
+    cliente.subscribe([T.alarme, T.status, T.dados, T.ack, T.limiar], { qos: 1 });
+    registrar("Página conectada ao servidor");
+  });
+  cliente.on("reconnect", () => { $("conexao").textContent = "Reconectando…"; });
+  cliente.on("close", () => { $("aplicar").disabled = true; mostrarConexao(false); });
+  cliente.on("error", (e) => {
+    const naoAut = e && (e.code === 4 || e.code === 5 || /not authori|bad user/i.test(String(e.message)));
+    $("conexao").textContent = naoAut ? "Usuário ou senha recusados pelo servidor." : "Erro: " + (e && e.message || e);
+    if (naoAut) esquecerLogin();           // senha trocada: pede de novo
+    if (naoAut && cliente) { cliente.end(true); cliente = null; }
+  });
+  cliente.on("message", (topico, carga) => {
+    const txt = carga.toString();
+    let d = null; try { d = JSON.parse(txt); } catch (e) {}
+    if (topico === T.dados && d) {
+      $("mag").textContent = fmt(d.mag);
+      pontos.push([Date.now(), Number(d.mag)]);
+      mostrarIntensidade(Number(d.mag));
+    } else if (topico === T.alarme && d) {
+      mostrarEstado(d);
+    } else if (topico === T.status) {
+      const online = txt.trim() === "online";
+      const antes = $("placa").textContent;
+      mostrarPlaca(online);
+      if (antes !== "?" && antes !== (online ? "online" : "offline")) {
+        registrar(online ? "Placa ONLINE novamente" : "Placa OFFLINE", !online);
+        notificar(online ? "✅ Placa online" : "📴 Placa offline", hora());
+        if (!online) bip();
+      }
+    } else if (topico === T.ack && d) {
+      $("ack").textContent = d.aceito
+        ? `✔ Aplicado pela placa: ${fmt(d.limiar, 1)} g`
+        : `✖ Recusado (faixa 1,2–8 g); segue em ${fmt(d.limiar, 1)} g`;
+      limiarPlaca = Number(d.limiar);
+      $("limiarAtual").textContent = fmt(d.limiar, 1) + " g";
+      registrar($("ack").textContent);
+    } else if (topico === T.limiar) {
+      const v = Number(txt.replace(",", "."));
+      if (v >= 1.2 && v <= 8) { $("limiar").value = v; $("limiar").oninput(); }
+    }
+  });
+};
+$("senha").addEventListener("keydown", (e) => { if (e.key === "Enter") $("conectar").onclick(); });
+atualizarVazio();
+// login lembrado neste aparelho: conecta sozinho (fora do modo demonstracao)
+if (loginSalvo() && !new URLSearchParams(location.search).has("demo")) $("conectar").onclick();
+
+// ---------- modo demonstracao: alarme.html?demo (sem servidor, dados simulados) ----------
+if (new URLSearchParams(location.search).has("demo")) {
+  $("conexao").textContent = "Demonstração com dados simulados (sem servidor).";
+  mostrarConexao(true); mostrarPlaca(true);
+  let nAl = 0, ate = 0;
+  setInterval(() => {
+    const t = Date.now();
+    let g = 1 + (Math.random() - 0.5) * 0.12;
+    if (Math.random() < 0.004) ate = t + 400;
+    if (t < ate) g += 1.6 + Math.random() * 2.2;
+    pontos.push([t, g]);
+    $("mag").textContent = fmt(g); mostrarIntensidade(g);
+    const lim = limiarVigente();
+    if (g >= lim && ultimoEstado !== "ALARME") mostrarEstado({ estado: "ALARME", mag: g, limiar: lim, n: ++nAl });
+    else if (t > ate + 3000 && ultimoEstado === "ALARME") mostrarEstado({ estado: "NORMAL", mag: g, limiar: lim, n: nAl });
+    else if (ultimoEstado === null) mostrarEstado({ estado: "NORMAL", mag: g, limiar: lim, n: 0 });
+  }, 100);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+# ===== Segredos: NUNCA no repositório =====
+# (os verdadeiros ficam em D:\iot\segredos; isto é só uma rede de proteção)
+config.h
+!config.example.h
+*.key
+*.pem
+*.p12
+*.pfx
+*.csr
+*.srl
+passwd
+aclfile
+!servidor_lab/aclfile
+!servidor_nuvem/aclfile
+perfil.json
+credenciais*.csv
+.env
+flows_cred.json
+*_cred.json
+
+# ===== Dados brutos de medição (os CSVs dos testes ficam em docs/dados) =====
+*.csv
+!docs/dados/*.csv
+
+# ===== Saída da compilação dos testes =====
+testes/deteccao/build/
+
+# ===== Python =====
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# ===== Arduino / compilação =====
+build/
+*.bin
+*.elf
+*.map
+
+# ===== PDFs e documentos de estudo: fora deste repositório =====
+*.pdf
+docs/estudo/
+docs/relatorio/
+
+# ===== LaTeX: arquivos auxiliares =====
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.nav
+*.out
+*.snm
+*.synctex.gz
+*.toc
+*.lof
+*.lot
+*.vrb
+*.xdv
+_minted*/
+
+# ===== Material do professor (referência, não é nosso; não versionar) =====
+Manual_Minha_VPS_MQTT/
+MosquittoWindowsDiagnósticoESP32/
+6-servidor-no-laboratorio.pdf
+esp32_mqtt_aluno/
+
+# ===== Sistema =====
+Thumbs.db
+desktop.ini
+.vscode/
+
+# ===== Copias ASCII do codigo para os PDFs (geradas) =====
+docs/estudo/_codigo/
+
+# ===== Pasta de outro integrante (tem senhas em texto): NUNCA no git =====
+LYNCON/

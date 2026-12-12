@@ -1,0 +1,24 @@
+# ACL do broker na nuvem (AWS) - equipe eq01. Igual a do servidor do lab + "ponte" e "avisos".
+user esp32
+topic write sensor/eq01/accel/xyz
+topic write sensor/eq01/alarme
+topic write sensor/eq01/status
+topic write sensor/eq01/threshold/ack
+topic read  config/eq01/#
+
+user ponte
+topic readwrite sensor/eq01/#
+topic readwrite config/eq01/#
+
+user painel
+topic read      sensor/eq01/#
+topic readwrite config/eq01/#
+
+user pagina
+topic read      sensor/eq01/#
+topic readwrite config/eq01/#
+
+# so le o alarme e o status (servico de avisos ntfy)
+user avisos
+topic read      sensor/eq01/alarme
+topic read      sensor/eq01/status
